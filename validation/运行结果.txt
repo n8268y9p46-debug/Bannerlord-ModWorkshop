@@ -1,0 +1,23 @@
+PASS free roaming party eligible
+PASS inactive
+PASS in battle
+PASS besieging
+PASS army
+PASS attached
+PASS warlord
+PASS following warlord
+PASS locked target
+PASS marching to siege
+PASS campaign mission exclusively owned
+PASS another mission remains field-owned
+PASS spectator does not decide result
+PASS participant decides result
+PASS later removal cannot reverse result
+PASS completed duel can exit
+PASS spectator does not decide result
+PASS participant decides result
+PASS later removal cannot reverse result
+PASS completed duel can exit
+PASS retreat before a duel needs no native cache
+PASS retreat clears initialized formation cache
+22 checks passed

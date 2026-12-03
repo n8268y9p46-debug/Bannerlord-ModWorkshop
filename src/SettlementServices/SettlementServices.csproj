@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>10</LangVersion>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <GameRoot Condition="'$(GameRoot)' == ''"><GameRoot></GameRoot>
+    <GameBin>$(GameRoot)\bin\Win64_Shipping_Client</GameBin>
+    <FrameworkPathOverride>$(MSBuildThisFileDirectory)..\..\toolchain\microsoft.netframework.referenceassemblies.net472\build\.NETFramework\v4.7.2</FrameworkPathOverride>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="SubModule.cs"/>
+    <Compile Include="DonateFoodToSettlement\DonateFoodToSettlement\*.cs" Exclude="**\DonateFoodToSettlementSubModule.cs"/>
+    <Compile Include="Prisoner Conscription\PrisonerConscription\*.cs" Exclude="**\MainSubModule.cs"/>
+    <Reference Include="$(GameBin)\TaleWorlds.CampaignSystem.dll;$(GameBin)\TaleWorlds.Core.dll;$(GameBin)\TaleWorlds.Engine.dll;$(GameBin)\TaleWorlds.Library.dll;$(GameBin)\TaleWorlds.Localization.dll;$(GameBin)\TaleWorlds.MountAndBlade.dll;$(GameBin)\TaleWorlds.ObjectSystem.dll;$(GameBin)\TaleWorlds.DotNet.dll;$(GameBin)\TaleWorlds.SaveSystem.dll;$(GameRoot)\Modules\Bannerlord.MBOptionScreen\bin\Win64_Shipping_Client\MCMv5.dll">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>
