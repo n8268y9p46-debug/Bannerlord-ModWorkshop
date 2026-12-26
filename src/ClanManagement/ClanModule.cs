@@ -18,6 +18,7 @@ public sealed class ClanModule : MBSubModuleBase
         base.OnGameStart(game, starter);
         if (game.GameType is Campaign && starter is CampaignGameStarter campaign)
         {
+            campaign.AddModel<TaleWorlds.CampaignSystem.ComponentInterfaces.ArmyManagementCalculationModel>(new ClanArmy.CustomArmyModel());
             campaign.AddBehavior(new AstralJarl_CompanionPlus.CompanionPlusBehavior());
             campaign.AddBehavior(new ClanArmy.ClanArmyBehavior());
             campaign.AddBehavior(new ClanArmy.ClanArmyDialogueBehavior());

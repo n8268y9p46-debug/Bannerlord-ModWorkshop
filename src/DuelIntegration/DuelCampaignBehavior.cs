@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.CharacterDevelopment;
@@ -188,6 +188,7 @@ public class DuelCampaignBehavior : CampaignBehaviorBase
 
 	private void initiate_menu(MenuCallbackArgs args)
 	{
+		bool firstResult = !_rewardsApplied;
 		switch (_duelFightResult)
 		{
 		case DuelFightResultEnum.None:
@@ -201,16 +202,19 @@ public class DuelCampaignBehavior : CampaignBehaviorBase
 				if (_isFriendlyDuel)
 				{
 					PartyBase.MainParty.MobileParty.RecentEventsMorale += 2f;
-					float relationWithPlayer = _duelOpponent.HeroObject.Clan.Leader.GetRelationWithPlayer();
-					if (flag)
+					if (_duelOpponent.HeroObject.Clan?.Leader != null)
 					{
-						CharacterRelationManager.SetHeroRelation(Hero.MainHero, _duelOpponent.HeroObject.Clan.Leader, (int)((double)relationWithPlayer + 3.0));
-						InformationManager.DisplayMessage(new InformationMessage(string.Format(new TextObject("{=molochsduels_relationship_increased}Your relation with {0} has increased to {1}.").ToString(), _duelOpponent.HeroObject.Clan.Name, (int)((double)relationWithPlayer + 3.0))));
-					}
-					else
-					{
-						CharacterRelationManager.SetHeroRelation(Hero.MainHero, _duelOpponent.HeroObject.Clan.Leader, (int)((double)relationWithPlayer - 3.0));
-						InformationManager.DisplayMessage(new InformationMessage(string.Format(new TextObject("{=molochsduels_relationship_decreased}Your relation with {0} has decreased to {1}.").ToString(), _duelOpponent.HeroObject.Clan.Name, (int)((double)relationWithPlayer - 3.0))));
+						float relationWithPlayer = _duelOpponent.HeroObject.Clan.Leader.GetRelationWithPlayer();
+						if (flag)
+						{
+							CharacterRelationManager.SetHeroRelation(Hero.MainHero, _duelOpponent.HeroObject.Clan.Leader, (int)((double)relationWithPlayer + 3.0));
+							InformationManager.DisplayMessage(new InformationMessage(string.Format(new TextObject("{=molochsduels_relationship_increased}Your relation with {0} has increased to {1}.").ToString(), _duelOpponent.HeroObject.Clan.Name, (int)((double)relationWithPlayer + 3.0))));
+						}
+						else
+						{
+							CharacterRelationManager.SetHeroRelation(Hero.MainHero, _duelOpponent.HeroObject.Clan.Leader, (int)((double)relationWithPlayer - 3.0));
+							InformationManager.DisplayMessage(new InformationMessage(string.Format(new TextObject("{=molochsduels_relationship_decreased}Your relation with {0} has decreased to {1}.").ToString(), _duelOpponent.HeroObject.Clan.Name, (int)((double)relationWithPlayer - 3.0))));
+						}
 					}
 					if (_friendlyDuelWager > 0)
 					{
@@ -222,7 +226,7 @@ public class DuelCampaignBehavior : CampaignBehaviorBase
 				else
 				{
 					PartyBase.MainParty.MobileParty.RecentEventsMorale += 5f;
-					PlayerEncounter.EncounteredMobileParty.RecentEventsMorale -= 5f;
+					if (PlayerEncounter.EncounteredMobileParty != null) PlayerEncounter.EncounteredMobileParty.RecentEventsMorale -= 5f;
 				}
 			}
 			if (flag || !_surrenderDemand)
@@ -253,33 +257,36 @@ public class DuelCampaignBehavior : CampaignBehaviorBase
 				else
 				{
 					PartyBase.MainParty.MobileParty.RecentEventsMorale -= 5f;
-					PlayerEncounter.EncounteredMobileParty.RecentEventsMorale += 5f;
+					if (PlayerEncounter.EncounteredMobileParty != null) PlayerEncounter.EncounteredMobileParty.RecentEventsMorale += 5f;
 				}
 			}
 			_rewardsApplied = true;
 			break;
 		}
-		if (_duelFightResult != DuelFightResultEnum.None && _isFriendlyDuel)
+		if (firstResult && _duelFightResult != DuelFightResultEnum.None && _isFriendlyDuel)
 		{
 			_duelsFought.Add(new KeyValuePair<CharacterObject, CampaignTime>(_duelOpponent, CampaignTime.Now));
 		}
 	}
 
-	private void SetDuelOpponent()
+	private bool SetDuelOpponent()
 	{
-		_duelOpponent = Campaign.Current.ConversationManager.OneToOneConversationCharacter;
+		var candidate = Campaign.Current?.ConversationManager?.OneToOneConversationCharacter;
+		if (candidate?.HeroObject?.Clan == null || Hero.MainHero?.Clan == null) return false;
+		_duelOpponent = candidate;
+		return true;
 	}
 
 	private bool can_challenge_enemy_duel()
 	{
-		SetDuelOpponent();
+		if (!SetDuelOpponent()) return false;
 		return !PlayerEncounter.InsideSettlement && !Hero.MainHero.IsWounded && !_duelOpponent.HeroObject.IsWounded;
 	}
 
 	private bool can_challenge_friendly_duel()
 	{
-		SetDuelOpponent();
-		if (Hero.MainHero.IsWounded || (PlayerEncounter.Current != null && PlayerEncounter.InsideSettlement && !Settlement.CurrentSettlement.IsTown) || DuelOpponentIsEnemy())
+		if (!SetDuelOpponent()) return false;
+		if (Hero.MainHero.IsWounded || (PlayerEncounter.Current != null && PlayerEncounter.InsideSettlement && Settlement.CurrentSettlement?.IsTown != true) || DuelOpponentIsEnemy())
 		{
 			return false;
 		}
@@ -301,13 +308,13 @@ public class DuelCampaignBehavior : CampaignBehaviorBase
 
 	private bool can_challenge_companion_duel()
 	{
-		SetDuelOpponent();
-		return (PlayerEncounter.Current == null || !PlayerEncounter.InsideSettlement || Settlement.CurrentSettlement.IsTown) && ((uint)((Hero.OneToOneConversationHero != null) ? ((Hero.OneToOneConversationHero.Clan == Clan.PlayerClan) ? 1 : 0) : 0) & ((!Hero.MainHero.IsWounded && !_duelOpponent.HeroObject.IsWounded) ? 1u : 0u)) != 0;
+		if (!SetDuelOpponent()) return false;
+		return (PlayerEncounter.Current == null || !PlayerEncounter.InsideSettlement || Settlement.CurrentSettlement?.IsTown == true) && ((uint)((Hero.OneToOneConversationHero != null) ? ((Hero.OneToOneConversationHero.Clan == Clan.PlayerClan) ? 1 : 0) : 0) & ((!Hero.MainHero.IsWounded && !_duelOpponent.HeroObject.IsWounded) ? 1u : 0u)) != 0;
 	}
 
 	private bool player_can_demand_surrender()
 	{
-		return PlayerEncounter.PlayerIsAttacker && PlayerEncounter.EncounteredMobileParty.Army == null;
+		return PlayerEncounter.PlayerIsAttacker && PlayerEncounter.EncounteredMobileParty != null && PlayerEncounter.EncounteredMobileParty.Army == null;
 	}
 
 	private bool player_is_attacker()
@@ -339,7 +346,7 @@ public class DuelCampaignBehavior : CampaignBehaviorBase
 			return false;
 		}
 		args.optionLeaveType = GameMenuOption.LeaveType.WaitQuest;
-		return (PlayerEncounter.PlayerIsAttacker && _duelFightResult == DuelFightResultEnum.PlayerWon) & (_duelOpponent.HeroObject.GetTraitLevel(DefaultTraits.Honor) >= 0);
+		return _duelOpponent?.HeroObject != null && PlayerEncounter.PlayerIsAttacker && _duelFightResult == DuelFightResultEnum.PlayerWon && _duelOpponent.HeroObject.GetTraitLevel(DefaultTraits.Honor) >= 0;
 	}
 
 	private bool let_enemy_go_option_condition(MenuCallbackArgs args)
@@ -419,7 +426,7 @@ public class DuelCampaignBehavior : CampaignBehaviorBase
 
 	private bool CharactersHaveEnoughMoney(int value)
 	{
-		return Hero.MainHero.Gold >= value && _duelOpponent.HeroObject.Gold >= value;
+		return Hero.MainHero?.Gold >= value && _duelOpponent?.HeroObject?.Gold >= value;
 	}
 
 	private bool characters_have_100_denars()
@@ -482,16 +489,20 @@ public class DuelCampaignBehavior : CampaignBehaviorBase
 		List<string> list = new List<string> { "battle_terrain_biome_030", "battle_terrain_biome_053", "battle_terrain_biome_088" };
 		if (_duelOpponent == null)
 		{
-			_duelOpponent = PlayerEncounter.EncounteredParty.LeaderHero.CharacterObject;
+			_duelOpponent = PlayerEncounter.EncounteredParty?.LeaderHero?.CharacterObject;
 		}
+		if (_duelOpponent?.HeroObject?.Clan == null || Hero.MainHero?.Clan == null) return;
 		_isFriendlyDuel = !DuelOpponentIsEnemy();
+		if (!_isFriendlyDuel && (_duelOpponent.HeroObject.PartyBelongedTo == null || Hero.MainHero.PartyBelongedTo == null)) return;
 		string text;
 		bool isInsideSettlement;
 		if (PlayerEncounter.Current != null && PlayerEncounter.InsideSettlement)
 		{
 			LocationEncounter locationEncounter = PlayerEncounter.LocationEncounter;
 			Settlement currentSettlement = Settlement.CurrentSettlement;
-			text = currentSettlement.LocationComplex.GetLocationWithId("arena").GetSceneName((!currentSettlement.IsTown) ? 1 : currentSettlement.Town.GetWallLevel());
+			var arena = currentSettlement?.LocationComplex?.GetLocationWithId("arena");
+			if (arena == null || (currentSettlement.IsTown && currentSettlement.Town == null)) return;
+			text = arena.GetSceneName((!currentSettlement.IsTown) ? 1 : currentSettlement.Town.GetWallLevel());
 			isInsideSettlement = true;
 		}
 		else
@@ -633,7 +644,7 @@ public class DuelCampaignBehavior : CampaignBehaviorBase
 			{
 				num += 20f;
 			}
-			else if (_duelOpponent.HeroObject.Clan.Leader == _duelOpponent.HeroObject)
+			else if (_duelOpponent.HeroObject.Clan?.Leader == _duelOpponent.HeroObject)
 			{
 				num += 10f;
 			}
@@ -663,10 +674,11 @@ public class DuelCampaignBehavior : CampaignBehaviorBase
 
 	private bool DuelOpponentIsEnemy()
 	{
+		if (Campaign.Current == null) return false;
 		if (_duelOpponent == null)
 		{
-			_duelOpponent = PlayerEncounter.EncounteredParty.LeaderHero.CharacterObject;
+			_duelOpponent = PlayerEncounter.EncounteredParty?.LeaderHero?.CharacterObject;
 		}
-		return FactionManager.IsAtWarAgainstFaction(Hero.MainHero.MapFaction, _duelOpponent.HeroObject.MapFaction);
+		return Hero.MainHero?.MapFaction != null && _duelOpponent?.HeroObject?.MapFaction != null && FactionManager.IsAtWarAgainstFaction(Hero.MainHero.MapFaction, _duelOpponent.HeroObject.MapFaction);
 	}
 }

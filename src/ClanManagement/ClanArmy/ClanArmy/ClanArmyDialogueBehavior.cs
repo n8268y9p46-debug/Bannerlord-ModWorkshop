@@ -26,7 +26,7 @@ public class ClanArmyDialogueBehavior : CampaignBehaviorBase
 	private bool Condition_CanAskToJoin()
 	{
 		Hero oneToOneConversationHero = Hero.OneToOneConversationHero;
-		if (oneToOneConversationHero == null || oneToOneConversationHero.Clan != Clan.PlayerClan)
+		if (Clan.PlayerClan == null || oneToOneConversationHero == null || oneToOneConversationHero.Clan != Clan.PlayerClan)
 		{
 			return false;
 		}
@@ -39,7 +39,11 @@ public class ClanArmyDialogueBehavior : CampaignBehaviorBase
 		{
 			return false;
 		}
-		if (partyBelongedTo.Army != null)
+		if (MobileParty.MainParty.Army == null && !CustomArmyModel.CanFormClanArmy(Clan.PlayerClan))
+            return false;
+        if (partyBelongedTo.MapEvent != null || partyBelongedTo.SiegeEvent != null ||
+            partyBelongedTo == MobileParty.MainParty || partyBelongedTo.LeaderHero != oneToOneConversationHero ||
+            !partyBelongedTo.IsActive || partyBelongedTo.IsDisbanding || partyBelongedTo.Army != null)
 		{
 			return false;
 		}
@@ -49,7 +53,7 @@ public class ClanArmyDialogueBehavior : CampaignBehaviorBase
 	private void Consequence_JoinArmy()
 	{
 		Hero oneToOneConversationHero = Hero.OneToOneConversationHero;
-		if (oneToOneConversationHero != null && oneToOneConversationHero.PartyBelongedTo != null)
+		if (Condition_CanAskToJoin())
 		{
 			MobileParty partyBelongedTo = oneToOneConversationHero.PartyBelongedTo;
 			MobileParty mainParty = MobileParty.MainParty;

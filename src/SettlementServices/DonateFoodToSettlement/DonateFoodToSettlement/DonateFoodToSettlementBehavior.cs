@@ -57,6 +57,7 @@ public class DonateFoodToSettlementBehavior : CampaignBehaviorBase
 
 	private int GetTotalFoodInInventory()
 	{
+		if (Campaign.Current == null || MobileParty.MainParty?.ItemRoster == null) return 0;
 		int num = 0;
 		foreach (ItemRosterElement item2 in MobileParty.MainParty.ItemRoster)
 		{
@@ -82,7 +83,7 @@ public class DonateFoodToSettlementBehavior : CampaignBehaviorBase
 			ItemObject item = item2.EquipmentElement.Item;
 			if (item != null && item.IsFood && item2.Amount > 0)
 			{
-				list.Add(new InquiryElement(item, $"{item.Name} ({item2.Amount})", null));
+				list.Add(new InquiryElement(item2.EquipmentElement, $"{item.Name} ({item2.Amount})", null));
 			}
 		}
 		if (list.Count == 0)
@@ -94,20 +95,27 @@ public class DonateFoodToSettlementBehavior : CampaignBehaviorBase
 		{
 			if (selected != null && selected.Count > 0)
 			{
-				ItemObject foodItem = selected[0].Identifier as ItemObject;
+				if (!(selected[0].Identifier is EquipmentElement foodItem)) return;
 				ShowAmountSelection(settlement, foodItem);
 			}
 		}, null));
 	}
 
-	private void ShowAmountSelection(Settlement settlement, ItemObject foodItem)
+	private static int StackAmount(MobileParty party, EquipmentElement stack)
+    {
+        int i = party.ItemRoster.FindIndexOfElement(stack);
+        return i < 0 ? 0 : party.ItemRoster.GetElementNumber(i);
+    }
+
+    private void ShowAmountSelection(Settlement settlement, EquipmentElement foodItem)
 	{
 		MobileParty mainParty = MobileParty.MainParty;
-		if (mainParty == null || foodItem == null)
+		if (mainParty?.ItemRoster == null || foodItem.Item?.IsFood != true || settlement?.Town == null || settlement != Settlement.CurrentSettlement || settlement.OwnerClan != Clan.PlayerClan)
 		{
 			return;
 		}
-		int itemNumber = mainParty.ItemRoster.GetItemNumber(foodItem);
+		int itemNumber = StackAmount(mainParty, foodItem);
+		if (itemNumber <= 0) return;
 		List<InquiryElement> list = new List<InquiryElement>();
 		int[] array = new int[4] { 50, 100, 200, 500 };
 		for (int i = 0; i < array.Length; i++)
@@ -122,7 +130,7 @@ public class DonateFoodToSettlementBehavior : CampaignBehaviorBase
 		{
 			list.Add(new InquiryElement(itemNumber, itemNumber.ToString(), null));
 		}
-		MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData("捐赠数量", $"你想捐多少{foodItem.Name}？", list, isExitShown: true, 1, 1, "捐赠", "返回", delegate(List<InquiryElement> selected)
+		MBInformationManager.ShowMultiSelectionInquiry(new MultiSelectionInquiryData("捐赠数量", $"你想捐多少{foodItem.Item.Name}？", list, isExitShown: true, 1, 1, "捐赠", "返回", delegate(List<InquiryElement> selected)
 		{
 			if (selected != null && selected.Count > 0)
 			{
@@ -132,23 +140,28 @@ public class DonateFoodToSettlementBehavior : CampaignBehaviorBase
 		}, null));
 	}
 
-	private void DonateFood(Settlement settlement, ItemObject foodItem, int amount)
+	private void DonateFood(Settlement settlement, EquipmentElement foodItem, int amount)
 	{
 		MobileParty mainParty = MobileParty.MainParty;
-		if (mainParty == null || foodItem == null)
+		if (mainParty?.ItemRoster == null || foodItem.Item?.IsFood != true || settlement?.Town == null || settlement != Settlement.CurrentSettlement || settlement.OwnerClan != Clan.PlayerClan)
 		{
 			return;
 		}
-		if (mainParty.ItemRoster.GetItemNumber(foodItem) < amount)
+		if (amount <= 0 || StackAmount(mainParty, foodItem) < amount)
 		{
 			InformationManager.DisplayMessage(new InformationMessage("你的食物不够。", Colors.Red));
 			return;
 		}
-		mainParty.ItemRoster.AddToCounts(foodItem, -amount);
-		if (settlement.Town != null)
+		float upperLimit = settlement.Town.FoodStocksUpperLimit();
+		float availableRoom = System.Math.Max(0f, upperLimit - settlement.Town.FoodStocks);
+		int actualAmount = System.Math.Min(amount, (int)System.Math.Floor(availableRoom));
+		if (actualAmount <= 0)
 		{
-			settlement.Town.FoodStocks += amount;
+			InformationManager.DisplayMessage(new InformationMessage($"{settlement.Name} 粮仓已满，无法继续捐赠。", Colors.Yellow));
+			return;
 		}
-		InformationManager.DisplayMessage(new InformationMessage($"已捐赠 {amount} {foodItem.Name} 给 {settlement.Name}. (+{amount} food)", Colors.Green));
+		mainParty.ItemRoster.AddToCounts(foodItem, -actualAmount);
+		settlement.Town.FoodStocks = System.Math.Min(upperLimit, settlement.Town.FoodStocks + actualAmount);
+		InformationManager.DisplayMessage(new InformationMessage($"已捐赠 {actualAmount} {foodItem.Item.Name} 给 {settlement.Name}. (+{actualAmount} food)", Colors.Green));
 	}
 }

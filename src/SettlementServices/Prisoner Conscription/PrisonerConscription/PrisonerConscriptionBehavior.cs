@@ -17,7 +17,10 @@ namespace PrisonerConscription;
 
 public class PrisonerConscriptionBehavior : MissionLogic
 {
-	private bool _hasTriggered = false;
+	private readonly Dictionary<Agent, KeyValuePair<TroopRoster, CharacterObject>> _conscripted =
+        new Dictionary<Agent, KeyValuePair<TroopRoster, CharacterObject>>();
+
+    private bool _hasTriggered = false;
 
 	private float _timer = 0f;
 
@@ -44,6 +47,7 @@ public class PrisonerConscriptionBehavior : MissionLogic
 	public override void AfterStart()
 	{
 		base.AfterStart();
+		_conscripted.Clear();
 		_hasTriggered = false;
 		_timer = 0f;
 	}
@@ -51,7 +55,7 @@ public class PrisonerConscriptionBehavior : MissionLogic
 	public override void OnMissionTick(float dt)
 	{
 		base.OnMissionTick(dt);
-		if (Mission.Current.MainAgent == null || !Mission.Current.MainAgent.IsActive() || Mission.Current.Mode != MissionMode.Battle || _hasTriggered)
+		if (Mission.Current == null || Mission.Current != base.Mission || Mission.Current.PlayerTeam == null || Mission.Current.MainAgent == null || !Mission.Current.MainAgent.IsActive() || Mission.Current.Mode != MissionMode.Battle || _hasTriggered)
 		{
 			return;
 		}
@@ -167,7 +171,9 @@ public class PrisonerConscriptionBehavior : MissionLogic
 
 	private void ExecuteSpawning(string unitName, bool isSiegeDefenseOwnFief)
 	{
-		int num = Mission.Current.AllAgents.Count((Agent a) => a.IsActive());
+		if (Mission.Current == null || Mission.Current != base.Mission || Mission.Current.PlayerTeam == null ||
+            Mission.Current.MainAgent?.IsActive() != true || Mission.Current.Mode != MissionMode.Battle) return;
+        int num = Mission.Current.AllAgents.Count((Agent a) => a.IsActive());
 		int num2 = 1000 - num;
 		if (num2 <= 0 && !isSiegeDefenseOwnFief)
 		{
@@ -184,7 +190,7 @@ public class PrisonerConscriptionBehavior : MissionLogic
 		{
 			CharacterObject characterAtIndex = prisonerSource.GetCharacterAtIndex(num3);
 			int elementNumber = prisonerSource.GetElementNumber(num3);
-			if (!characterAtIndex.IsHero && characterAtIndex.Tier >= Settings_MinTier)
+			if (characterAtIndex != null && !characterAtIndex.IsHero && characterAtIndex.Tier >= Settings_MinTier)
 			{
 				for (int num4 = 0; num4 < elementNumber; num4++)
 				{
@@ -225,7 +231,7 @@ public class PrisonerConscriptionBehavior : MissionLogic
 		{
 			Vec3 targetPos = CalculateFormationPosition(frame, vec, num6);
 			Vec3 safeGroundPosition = GetSafeGroundPosition(targetPos);
-			if (safeGroundPosition.z > -500f && !IsPositionRisky(safeGroundPosition) && SpawnSingleUnit(list[num6], formation, safeGroundPosition, monster))
+			if (safeGroundPosition.z > -500f && !IsPositionRisky(safeGroundPosition) && SpawnSingleUnit(list[num6], formation, safeGroundPosition, monster, prisonerSource))
 			{
 				num5++;
 			}
@@ -247,7 +253,7 @@ public class PrisonerConscriptionBehavior : MissionLogic
 		return false;
 	}
 
-	private bool SpawnSingleUnit(CharacterObject troop, Formation targetFormation, Vec3 spawnPos, Monster monster)
+	private bool SpawnSingleUnit(CharacterObject troop, Formation targetFormation, Vec3 spawnPos, Monster monster, TroopRoster source)
 	{
 		try
 		{
@@ -266,6 +272,7 @@ public class PrisonerConscriptionBehavior : MissionLogic
 			Agent agent = Mission.Current.SpawnAgent(agentBuildData);
 			if (agent != null)
 			{
+				_conscripted[agent] = new KeyValuePair<TroopRoster, CharacterObject>(source, troop);
 				agent.Health = agent.HealthLimit * Settings_HealthMultiplier;
 				agent.UpdateSpawnEquipmentAndRefreshVisuals(equipment);
 				EquipmentIndex equipmentIndex = EquipmentIndex.None;
@@ -335,31 +342,18 @@ public class PrisonerConscriptionBehavior : MissionLogic
 
 	public override void OnAgentRemoved(Agent affectedAgent, Agent affectorAgent, AgentState agentState, KillingBlow blow)
 	{
-		if (affectedAgent == null || agentState != AgentState.Killed || !(affectedAgent.Origin is PartyAgentOrigin partyAgentOrigin) || affectedAgent.Team != Mission.Current.PlayerTeam || affectedAgent.Formation == null || affectedAgent.Formation.FormationIndex != FormationClass.Infantry || !(partyAgentOrigin.Troop is CharacterObject characterObject))
-		{
-			return;
-		}
-		if (MapEvent.PlayerMapEvent != null && MapEvent.PlayerMapEvent.IsSiegeAssault && Mission.Current.PlayerTeam.Side == BattleSideEnum.Defender && Settlement.CurrentSettlement?.OwnerClan == Clan.PlayerClan && Settlement.CurrentSettlement != null)
-		{
-			TroopRoster prisonRoster = Settlement.CurrentSettlement.Party.PrisonRoster;
-			if (prisonRoster.GetTroopCount(characterObject) > 0)
-			{
-				prisonRoster.AddToCounts(characterObject, -1);
-				return;
-			}
-		}
-		if (MobileParty.MainParty.PrisonRoster.GetTroopCount(characterObject) > 0)
-		{
-			MobileParty.MainParty.PrisonRoster.AddToCounts(characterObject, -1);
-		}
-	}
+		if (affectedAgent == null || !_conscripted.TryGetValue(affectedAgent, out var entry)) return;
+        _conscripted.Remove(affectedAgent);
+        if (agentState == AgentState.Killed && entry.Key.GetTroopCount(entry.Value) > 0)
+            entry.Key.AddToCounts(entry.Value, -1);
+    }
 
-	private TroopRoster GetPrisonerSource(bool isSiegeDefenseOwnFief)
+    private TroopRoster GetPrisonerSource(bool isSiegeDefenseOwnFief)
 	{
 		if (isSiegeDefenseOwnFief && Settlement.CurrentSettlement != null)
 		{
-			return Settlement.CurrentSettlement.Party.PrisonRoster;
+			return Settlement.CurrentSettlement.Party?.PrisonRoster;
 		}
-		return MobileParty.MainParty.PrisonRoster;
+		return MobileParty.MainParty?.PrisonRoster;
 	}
 }

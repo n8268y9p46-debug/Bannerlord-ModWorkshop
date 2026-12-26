@@ -26,14 +26,14 @@ public class ClanArmyBehavior : CampaignBehaviorBase
 
 	private void OnDailyTick()
 	{
-		if ((GlobalSettings<ClanArmySettings>.Instance != null && !GlobalSettings<ClanArmySettings>.Instance.EnableCompanionArmyCreation) || Clan.PlayerClan.Kingdom == null)
+		if ((GlobalSettings<ClanArmySettings>.Instance != null && !GlobalSettings<ClanArmySettings>.Instance.EnableCompanionArmyCreation) || Clan.PlayerClan?.Kingdom == null)
 		{
 			return;
 		}
-		foreach (WarPartyComponent warPartyComponent in Clan.PlayerClan.WarPartyComponents)
+		foreach (WarPartyComponent warPartyComponent in Clan.PlayerClan.WarPartyComponents.ToArray())
 		{
-			MobileParty mobileParty = warPartyComponent.MobileParty;
-			if (mobileParty == null || mobileParty.LeaderHero == Hero.MainHero || mobileParty.Army != null || mobileParty.IsDisbanding || !mobileParty.IsActive)
+			MobileParty mobileParty = warPartyComponent?.MobileParty;
+			if (!IsPartyEligibleForArmy(mobileParty) || mobileParty.LeaderHero == Hero.MainHero)
 			{
 				continue;
 			}
@@ -51,8 +51,8 @@ public class ClanArmyBehavior : CampaignBehaviorBase
 
 	private void CreateArmyForParty(MobileParty leaderParty)
 	{
-		Hero leaderHero = leaderParty.LeaderHero;
-		if (leaderHero == null)
+		Hero leaderHero = leaderParty?.LeaderHero;
+		if (leaderHero?.Clan?.Kingdom == null)
 		{
 			return;
 		}
@@ -73,9 +73,22 @@ public class ClanArmyBehavior : CampaignBehaviorBase
 		}
 	}
 
+	private static bool IsPartyEligibleForArmy(MobileParty party)
+	{
+		return party != null
+			&& party.IsActive
+			&& !party.IsDisbanding
+			&& party.Army == null
+			&& party.MapEvent == null
+			&& party.SiegeEvent == null
+			&& party.BesiegerCamp == null
+			&& !party.IsCurrentlyAtSea
+			&& party.CurrentSettlement?.IsUnderSiege != true;
+	}
+
 	private Settlement FindNearestSettlement(MobileParty party)
 	{
-		return Settlement.All.Where((Settlement s) => (s.IsTown || s.IsCastle) && (s.OwnerClan == Clan.PlayerClan || s.MapFaction == party.MapFaction)).OrderBy(delegate(Settlement s)
+		return Settlement.All.Where((Settlement s) => s != null && !s.IsUnderSiege && (s.IsTown || s.IsCastle) && (s.OwnerClan == Clan.PlayerClan || s.MapFaction == party.MapFaction)).OrderBy(delegate(Settlement s)
 		{
 			float x = party.Position.X;
 			float y = party.Position.Y;
@@ -92,15 +105,20 @@ public class ClanArmyBehavior : CampaignBehaviorBase
 			return;
 		}
 		MobileParty leaderParty = army.LeaderParty;
+		if (!leaderParty.IsActive || leaderParty.IsDisbanding || leaderParty.MapEvent != null || leaderParty.SiegeEvent != null || leaderParty.BesiegerCamp != null || leaderParty.IsCurrentlyAtSea)
+		{
+			return;
+		}
 		ArmyManagementCalculationModel armyManagementCalculationModel = Campaign.Current.Models.ArmyManagementCalculationModel;
 		if (armyManagementCalculationModel == null)
 		{
 			return;
 		}
 		List<MobileParty> mobilePartiesToCallToArmy = armyManagementCalculationModel.GetMobilePartiesToCallToArmy(leaderParty);
+		if (mobilePartiesToCallToArmy == null) return;
 		foreach (MobileParty item in mobilePartiesToCallToArmy)
 		{
-			if (item != MobileParty.MainParty && item.Army == null)
+			if (item != MobileParty.MainParty && IsPartyEligibleForArmy(item))
 			{
 				item.Army = army;
 				SetPartyAiAction.GetActionForEscortingParty(item, leaderParty, item.DesiredAiNavigationType, isFromPort: false, isTargetingPort: false);

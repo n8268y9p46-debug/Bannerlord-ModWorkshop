@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using TaleWorlds.CampaignSystem;
 using TaleWorlds.CampaignSystem.Actions;
 using TaleWorlds.CampaignSystem.GameMenus;
@@ -18,12 +17,6 @@ public class PrisonerTradeBehavior : CampaignBehaviorBase
 	private const int BASE_PRICE_PER_TIER = 50;
 
 	private const int MIN_PRICE = 50;
-
-	private Dictionary<CharacterObject, int> _tempSnapshot;
-
-	private TroopRoster _tempDungeon;
-
-	private TroopRoster _tempPlayer;
 
 	public override void RegisterEvents()
 	{
@@ -75,7 +68,7 @@ public class PrisonerTradeBehavior : CampaignBehaviorBase
 			return true;
 		}, delegate
 		{
-			OpenHackScreen();
+			OpenMarketScreen();
 		});
 		starter.AddGameMenuOption("prison_market_main", "pbm_leave", "{=pbm_leave}Leave (离开)", delegate(MenuCallbackArgs args)
 		{
@@ -94,7 +87,7 @@ public class PrisonerTradeBehavior : CampaignBehaviorBase
 		return Math.Min(val, 0.6f);
 	}
 
-	private void OpenHackScreen()
+	private void OpenMarketScreen()
 	{
 		try
 		{
@@ -103,18 +96,12 @@ public class PrisonerTradeBehavior : CampaignBehaviorBase
 			TroopRoster prisonRoster = party.PrisonRoster;
 			TroopRoster memberRoster = MobileParty.MainParty.MemberRoster;
 			TroopRoster prisonRoster2 = MobileParty.MainParty.PrisonRoster;
-			Dictionary<CharacterObject, int> dictionary = new Dictionary<CharacterObject, int>();
-			foreach (TroopRosterElement item in prisonRoster2.GetTroopRoster())
-			{
-				if (dictionary.ContainsKey(item.Character))
-				{
-					dictionary[item.Character] += item.Number;
-				}
-				else
-				{
-					dictionary.Add(item.Character, item.Number);
-				}
-			}
+            var startingCounts = new Dictionary<CharacterObject, int>(prisonRoster2.Count);
+            foreach (var item in prisonRoster2.GetTroopRoster())
+            {
+                startingCounts.TryGetValue(item.Character, out int count);
+                startingCounts[item.Character] = count + item.Number;
+            }
 			var market = new PartyScreenLogicInitializationData
 			{
 				LeftMemberRoster = TroopRoster.CreateDummyTroopRoster(),
@@ -126,9 +113,15 @@ public class PrisonerTradeBehavior : CampaignBehaviorBase
 				Header = new TextObject("{=pbm_hdr}Black Market (Payment at Exit)"),
 				RightPartyPrisonersSizeLimit = 5000,
 				PrisonerTransferState = PartyScreenLogic.TransferState.Transferable,
-				MemberTransferState = PartyScreenLogic.TransferState.Transferable,
+				MemberTransferState = PartyScreenLogic.TransferState.NotTransferable,
+                IsTroopUpgradesDisabled = true,
+                TroopTransferableDelegate = (character, type, side, owner) =>
+                    type == PartyScreenLogic.TroopType.Prisoner && character != null && !character.IsHero,
+                PartyPresentationDoneButtonConditionDelegate = (lm, lp, rm, rp, leftLimit, rightLimit) =>
+                    CheckPurchase(rp, startingCounts, out _),
 				PartyScreenMode = Helpers.PartyScreenHelper.PartyScreenMode.Loot,
-				PartyPresentationDoneButtonDelegate = OnTransferDoneBool
+				PartyPresentationDoneButtonDelegate = (lm, lp, rm, rp, taken, released, forced, left, right) =>
+                    FinishPurchase(rp, startingCounts)
 			};
 			var logic = new PartyScreenLogic();
 			logic.Initialize(market);
@@ -136,9 +129,6 @@ public class PrisonerTradeBehavior : CampaignBehaviorBase
 			var state = gameStates.CreateState<TaleWorlds.CampaignSystem.GameState.PartyState>();
 			state.PartyScreenLogic = logic;
 			gameStates.PushState(state);
-			_tempSnapshot = dictionary;
-			_tempDungeon = prisonRoster;
-			_tempPlayer = prisonRoster2;
 		}
 		catch (Exception ex)
 		{
@@ -147,86 +137,53 @@ public class PrisonerTradeBehavior : CampaignBehaviorBase
 		}
 	}
 
-	private bool OnTransferDoneBool(TroopRoster l, TroopRoster l2, TroopRoster r, TroopRoster r2, FlattenedTroopRoster t, FlattenedTroopRoster rel, bool f, PartyBase lp, PartyBase rp)
-	{
-		ProcessMarketTransaction(_tempPlayer, _tempDungeon, _tempSnapshot);
-		return true;
-	}
+    // Validate the proposed roster before accepting it. Never reconstruct a stack from
+    // its count: that loses wounded prisoners and can move the wrong troops.
+    private Tuple<bool, TextObject> CheckPurchase(TroopRoster proposed,
+        Dictionary<CharacterObject, int> original, out int cost)
+    {
+        cost = 0;
+        float discount = GetRogueryDiscount(out _);
+        foreach (var row in proposed.GetTroopRoster())
+        {
+            original.TryGetValue(row.Character, out int before);
+            int added = row.Number - before;
+            if (added <= 0) continue;
+            if (row.Character.IsHero)
+                return Tuple.Create(false, new TextObject("贵族是非卖品。"));
+            cost += LineCost(row.Character.Tier, added, discount);
+        }
+        return CheckFunds(Hero.MainHero.Gold, cost);
+    }
 
-	private void ProcessMarketTransaction(TroopRoster currentPlayerPrisoners, TroopRoster dungeonSource, Dictionary<CharacterObject, int> initialSnapshot)
-	{
-		int skillLevel;
-		float rogueryDiscount = GetRogueryDiscount(out skillLevel);
-		int num = 0;
-		int num2 = 0;
-		Dictionary<CharacterObject, int> dictionary = new Dictionary<CharacterObject, int>();
-		bool flag = false;
-		foreach (TroopRosterElement item in currentPlayerPrisoners.GetTroopRoster())
-		{
-			int num3 = (initialSnapshot.ContainsKey(item.Character) ? initialSnapshot[item.Character] : 0);
-			if (item.Number <= num3)
-			{
-				continue;
-			}
-			int num4 = item.Number - num3;
-			if (item.Character.IsHero)
-			{
-				flag = true;
-				if (dictionary.ContainsKey(item.Character))
-				{
-					dictionary[item.Character] += num4;
-				}
-				else
-				{
-					dictionary.Add(item.Character, num4);
-				}
-			}
-			else
-			{
-				int num5 = Math.Max(50, item.Character.Tier * 50);
-				int num6 = (int)((float)num5 * (1f - rogueryDiscount));
-				num += num6 * num4;
-				num2 += num4;
-			}
-		}
-		if (flag)
-		{
-			InformationManager.DisplayMessage(new InformationMessage("[黑市警告] 贵族是非卖品！", Colors.Red));
-		}
-		if (num2 > 0 && Hero.MainHero.Gold < num)
-		{
-			InformationManager.DisplayMessage(new InformationMessage($"[交易失败] 没钱！需要: {num}", Colors.Red));
-			foreach (TroopRosterElement item2 in currentPlayerPrisoners.GetTroopRoster())
-			{
-				if (item2.Character.IsHero)
-				{
-					continue;
-				}
-				int num7 = (initialSnapshot.ContainsKey(item2.Character) ? initialSnapshot[item2.Character] : 0);
-				if (item2.Number > num7)
-				{
-					int value = item2.Number - num7;
-					if (!dictionary.ContainsKey(item2.Character))
-					{
-						dictionary.Add(item2.Character, value);
-					}
-				}
-			}
-			num = 0;
-		}
-		foreach (KeyValuePair<CharacterObject, int> item3 in dictionary)
-		{
-			dungeonSource.AddToCounts(item3.Key, item3.Value);
-			currentPlayerPrisoners.AddToCounts(item3.Key, -item3.Value);
-		}
-		if (num > 0)
-		{
-			GiveGoldAction.ApplyBetweenCharacters(Hero.MainHero, null, num, disableNotification: true);
-			Hero.MainHero.AddSkillXp(DefaultSkills.Roguery, (float)num * 0.05f);
-			InformationManager.DisplayMessage(new InformationMessage($"[黑市] 交易成功！花费 {num}", Colors.Green));
-		}
-		GameMenu.SwitchToMenu("prison_market_main");
-	}
+    private static Tuple<bool, TextObject> CheckFunds(int gold, int cost)
+    {
+        return gold < cost
+            ? Tuple.Create(false, new TextObject($"金币不足，需要 {cost}。请退回部分俘虏。"))
+            : Tuple.Create(true, (TextObject)null);
+    }
+
+    private static int LineCost(int tier, int added, float discount)
+    {
+        int price = Math.Max(MIN_PRICE, tier * BASE_PRICE_PER_TIER);
+        return (int)(price * (1f - discount)) * added;
+    }
+
+    private bool FinishPurchase(TroopRoster proposed, Dictionary<CharacterObject, int> original)
+    {
+        var result = CheckPurchase(proposed, original, out int cost);
+        if (!result.Item1)
+        {
+            InformationManager.DisplayMessage(new InformationMessage(result.Item2.ToString(), Colors.Red));
+            return false;
+        }
+        if (cost > 0)
+        {
+            GiveGoldAction.ApplyBetweenCharacters(Hero.MainHero, null, cost, disableNotification: true);
+            Hero.MainHero.AddSkillXp(DefaultSkills.Roguery, cost * 0.05f);
+            InformationManager.DisplayMessage(new InformationMessage($"[黑市] 交易成功！花费 {cost}", Colors.Green));
+        }
+        GameMenu.SwitchToMenu("prison_market_main");
+        return true;
+    }
 }
-
-

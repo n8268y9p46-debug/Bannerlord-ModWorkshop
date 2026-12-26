@@ -41,9 +41,14 @@ internal class BBH_Core : CampaignBehaviorBase
 	private void BBH_Consequence()
 	{
 		if (!CanInviteReinforcements()) return;
-        BanditInteractionsCampaignBehavior campaignBehavior = Campaign.Current.GetCampaignBehavior<BanditInteractionsCampaignBehavior>();
+		var settings = Settings.Instance;
+		var campaign = Campaign.Current;
+		var mainParty = campaign?.MainParty;
+		if (settings == null || campaign == null || mainParty == null) return;
+		BanditInteractionsCampaignBehavior campaignBehavior = campaign.GetCampaignBehavior<BanditInteractionsCampaignBehavior>();
+		if (campaignBehavior == null) return;
 		MethodInfo method = campaignBehavior.GetType().GetMethod("SetPlayerInteraction", BindingFlags.Instance | BindingFlags.NonPublic);
-		if (!(method != null))
+		if (method == null)
 		{
 			return;
 		}
@@ -58,9 +63,11 @@ internal class BBH_Core : CampaignBehaviorBase
 		{
 			return;
 		}
-		foreach (MobileParty item in MobileParty.AllBanditParties.FindAll((MobileParty a) => Campaign.Current.MainParty.GetPosition2D.Distance(a.GetPosition2D) <= (float)Settings.Instance.Radius))
+		var allBandits = MobileParty.AllBanditParties;
+		if (allBandits == null) return;
+		foreach (MobileParty item in allBandits.FindAll((MobileParty a) => a != null && mainParty.GetPosition2D.Distance(a.GetPosition2D) <= (float)settings.Radius))
 		{
-			if (item == MobileParty.ConversationParty || item.IsEngaging || IsCommitted(item))
+			if (item == null || item == MobileParty.ConversationParty || item.IsEngaging || IsCommitted(item))
 			{
 				continue;
 			}
@@ -69,7 +76,7 @@ internal class BBH_Core : CampaignBehaviorBase
 			{
 				continue;
 			}
-			if (Campaign.Current.MainParty.IsCurrentlyAtSea)
+			if (mainParty.IsCurrentlyAtSea)
 			{
 				if (!item.IsCurrentlyAtSea)
 				{
@@ -80,11 +87,11 @@ internal class BBH_Core : CampaignBehaviorBase
 			{
 				continue;
 			}
-			string text = PlayerEncounter.EncounteredParty.MobileParty.ActualClan?.StringId;
+			string text = encounteredParty.MobileParty.ActualClan?.StringId;
 			string text2 = item.ActualClan?.StringId;
-			if (Settings.Instance.Alltypes)
+			if (settings.Alltypes)
 			{
-				if (!Settings.Instance.IncludeDeserters && text != "deserters" && text2 == "deserters")
+				if (!settings.IncludeDeserters && text != "deserters" && text2 == "deserters")
 				{
 					continue;
 				}
@@ -94,17 +101,19 @@ internal class BBH_Core : CampaignBehaviorBase
 				continue;
 			}
 			method.Invoke(campaignBehavior, new object[2] { item, num });
-			item.Position = Campaign.Current.MainParty.Position;
+			item.Position = mainParty.Position;
 			BBHswitch = true;
 		}
 	}
 
 	private static bool IsCommitted(MobileParty party, bool currentEncounter = false)
 	{
+		if (party == null) return true;
+		bool doNotMakeNewDecisions = party.Ai != null && party.Ai.DoNotMakeNewDecisions;
 		return BanditRules.IsReserved(party.IsActive, !currentEncounter && party.MapEvent != null,
 			party.SiegeEvent != null || party.BesiegerCamp != null, party.Army != null,
 			party.AttachedTo != null, party.StringId, party.TargetParty?.StringId,
-			party.Ai.DoNotMakeNewDecisions && (party.TargetSettlement != null ||
+			doNotMakeNewDecisions && (party.TargetSettlement != null ||
                 (party.TargetParty != null && (!currentEncounter || party.TargetParty != MobileParty.MainParty))),
 			party.DefaultBehavior == AiBehavior.BesiegeSettlement);
 	}
@@ -117,9 +126,9 @@ internal class BBH_Core : CampaignBehaviorBase
 			{
 				foreach (MapEventParty item in mapevent.PartiesOnSide(BattleSideEnum.Defender))
 				{
-					if (item?.Party != party1 && item != null)
+					if (item != null && item.Party != null && item.Party != party1)
 					{
-						MapEvent.PlayerMapEvent.RecalculateRenownAndInfluenceValues(item.Party);
+						mapevent.RecalculateRenownAndInfluenceValues(item.Party);
 					}
 				}
 			}
@@ -127,9 +136,9 @@ internal class BBH_Core : CampaignBehaviorBase
 			{
 				foreach (MapEventParty item2 in mapevent.PartiesOnSide(BattleSideEnum.Attacker))
 				{
-					if (item2?.Party != party0 && item2 != null)
+					if (item2 != null && item2.Party != null && item2.Party != party0)
 					{
-						MapEvent.PlayerMapEvent.RecalculateRenownAndInfluenceValues(item2.Party);
+						mapevent.RecalculateRenownAndInfluenceValues(item2.Party);
 					}
 				}
 			}
@@ -141,6 +150,3 @@ internal class BBH_Core : CampaignBehaviorBase
 		}
 	}
 }
-
-
-
